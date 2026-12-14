@@ -1,0 +1,24 @@
+# 环境变量与密钥（严禁提交到 Git，仅放行 .env.example 模板）
+.env
+.env.*
+!.env.example
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# 大体积原始 Trace 日志与离线 Mock 临时中间报告（保留真实正式评测报告）
+reports/traces/*.json
+reports/traces/*.jsonl
+reports/*_mock_*.md
+reports/runs/*_mock_*.json
+reports/calibration/*_mock_*.json
+
+# IDE 配置
+.vscode/
+.idea/
+.DS_Store

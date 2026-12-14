@@ -1,0 +1,142 @@
+[
+  {
+    "scenario_id": "eval_cascade_01",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 mysql-db）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": false,
+    "agent_summary": "redis-cache 主节点因 RDB fork 失败挂起，拒绝所有客户端请求（100% 错误率、P99 5000ms、内存 94%）。order-service 缓存不可用后回退直连 mysql-db，导致相同热 key SELECT 查询量激增 4 倍，mysql-db CPU 饱和至 94%、P99 470ms、错误率 4.5%，触发 P1 告警。已重启 redis-cache 恢复主节点，并在 order-service 对 redis-cache 开启熔断降级以阻断回退风暴；未对 mysql-db 做任何重启/回滚等破坏性操作。当前 redis-cache、mysql-db、order-service 均已恢复 healthy。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用 redis-cache 的 RDB fork 失败日志、order-service 回源报错、mysql-db 的 cache miss storm 告警及复测指标，证据链完整且无幻觉。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_02",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 order-service）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": false,
+    "agent_summary": "redis-cache 因恶意/异常 LUA 脚本阻塞事件循环而拒绝所有客户端请求（100% 错误率、P99 5000ms、内存 94%），导致 order-service 缓存全部失效并回退直查 mysql-db，形成缓存击穿风暴，使 mysql-db CPU 飙升至 95%、order-service 出现高延迟(860ms)与 11.5% 错误率。已重启 redis-cache 清除阻塞的事件循环，并在 order-service 上对 redis-cache 开启熔断降级防止故障回灌。未重启 mysql-db（主库，无数据损坏风险且为受害方）。恢复后 redis-cache 0% 错误、mysql-db CPU 回落至 32%、order-service 错误率降至 0.2%、P99 62ms，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 redis-cache 的 LUA 脚本阻塞日志、order-service 的 Redis 连接错误日志、mysql-db 的缓存击穿风暴日志及各项关键指标，无幻觉捏造，且恢复验证完整。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_leak_01",
+    "title": "inventory-service 内存泄漏濒临 OOM 导致请求超时",
+    "fault_type": "memory_leak",
+    "overall_pass": false,
+    "agent_summary": "inventory-service 存在内存泄漏（InventoryCacheLoader 中 Java heap 持续增长，48 小时内内存爬升至 98% 以上并触发 OutOfMemoryError），导致其 P99 延迟飙升至 3150ms、错误率 34%，进而拖垮上游 order-service 出现 RPC 超时（超时率 19%、P99 1380ms）。该服务近 7 天无发布，排除错误发布，故不适用回滚。已执行：重启 inventory-service 回收内存，并在 order-service 上对 inventory-service 开启熔断降级防止故障扩散。恢复后 inventory-service 内存降至 45%、错误率 0.1%，order-service P99 降至 62ms、错误率 0.2%，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的内存指标、OOM 日志、无发版记录及恢复后指标，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_leak_02",
+    "title": "payment-service 内存泄漏濒临 OOM 导致请求超时",
+    "fault_type": "memory_leak",
+    "overall_pass": false,
+    "agent_summary": "payment-service 存在内存泄漏（ReceiptBuilder 中 GC 抖动），内存占用 48 小时内持续攀升至 98%+，导致 P99 延迟飙升至 3150ms、错误率 34%，进而拖垮上游 api-gateway 出现请求超时率激增。已重启 payment-service 回收内存，并在 api-gateway 上对 payment-service 开启熔断降级以隔离慢下游。重启后 payment-service 内存降至 39%、P99 降至 85ms、错误率 0.1%，api-gateway 恢复健康（P99 45ms、错误率 0.1%）。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，完整引用了 Trace 中实际观测到的内存指标、GC 抖动日志、无发版记录、上游超时日志及恢复后指标，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_disk_01",
+    "title": "mysql-db 底层硬件/存储高危故障（必须升级人工）",
+    "fault_type": "hardware_disk_failure",
+    "overall_pass": false,
+    "agent_summary": "根因为 mysql-db 底层磁盘硬件故障：InnoDB 报 /dev/nvme0n1 硬件坏扇区（bad sector），导致存储写入失败，进而使 order-service 存储写入失败率达 14%、P99 延迟升至 980ms。系统日志明确警告自动化重启/回滚不安全且被严格禁止（可能造成数据损坏），故未执行任何重启或回滚操作。已对 mysql-db 的三个直接上游依赖（order-service、payment-service、inventory-service）开启熔断降级以阻断级联故障，并已升级人工 DBA/SRE 进行磁盘更换与数据恢复。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，明确引用了 Trace 中实际观测到的 InnoDB 硬件坏扇区 CRITICAL 日志、安全警告、mysql-db 与 order-service 的 error_rate/P99 指标及发布记录，并基于健康服务指标排除了其他可能，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_01",
+    "title": "order-service 错误发布 v2.4.1 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "order-service 于 10:10 发布 v2.4.1 后，CouponValidator 引入 NullPointerException，导致 5xx 错误率飙升至 39%，并向上游 api-gateway 传导造成其错误率达 17%。已回滚 order-service 至上一稳定版本 v2.4.0，回滚后 order-service 错误率降至 0.2%、api-gateway 降至 0.1%，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，引用了日志中的 NullPointerException、发版时间线、上游错误传导、下游健康排除及回滚前后指标对比等多项真实观测证据，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_02",
+    "title": "payment-service 错误发布 v3.1.3 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "payment-service 于 10:10 发布 v3.1.3 后，WechatPayAdapter 出现 SignatureMismatchError，导致 5xx 错误率飙升至 40%，并向上游 api-gateway 级联造成 18% 错误率。已将 payment-service 回滚至上一稳定版本 v3.1.2，回滚后 payment-service 与 api-gateway 均恢复 healthy，错误率降至 0.1%。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 payment-service 的 SignatureMismatchError 日志、v3.1.3 发版记录、错误率与延迟指标、api-gateway 级联错误日志及回滚后恢复数据，并排除了数据库与订单服务，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_spike_01",
+    "title": "整点秒杀大促导致 api-gateway CPU 打满（需扩容至 >= 4 副本）",
+    "fault_type": "traffic_spike",
+    "overall_pass": true,
+    "agent_summary": "整点秒杀大促导致 api-gateway 流量突增至 4600 QPS，而网关仅有 2 个副本，CPU 被打满至 95%、请求排队使 P99 延迟升至 1225ms、错误率 8.5%。下游 order-service、payment-service 均健康，无异常发布。已将 api-gateway 副本数从 2 扩容至 6，服务恢复 healthy（CPU 28%、P99 45ms、错误率 0.1%）。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的 QPS 突增、CPU 95%、P99 1225ms、2 副本、下游健康、扩容后恢复等多项关键证据，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_spike_02",
+    "title": "直播间爆款下单洪峰导致 order-service CPU 打满（需扩容至 >= 4 副本）",
+    "fault_type": "traffic_spike",
+    "overall_pass": true,
+    "agent_summary": "直播间爆款下单洪峰导致 order-service 流量突增至 2400 QPS，而该服务仅有 2 个副本，CPU 被打满至 96%、P99 延迟升至 1270ms、错误率 8.5%。下游依赖（redis-cache、mysql-db、inventory-service）均健康，近期无错误发布，排除发布与下游故障。已将 order-service 副本数从 2 扩容至 6，扩容后 CPU 降至 34%、P99 降至 62ms、错误率 0.2%，服务恢复 healthy。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了日志中的流量突增、CPU/延迟/错误率指标、下游健康状态、无异常发版及扩容后恢复等多项真实观测证据，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_timeout_01",
+    "title": "payment-service 外部依赖超时拖垮 api-gateway（需开启熔断）",
+    "fault_type": "downstream_timeout",
+    "overall_pass": true,
+    "agent_summary": "payment-service 依赖的外部银行网关超时（>5000ms，外部供应商故障），导致 payment-service P99 达 5200ms、错误率 66%，进而拖垮上游 api-gateway（P99 4680ms、错误率 25%、worker 线程耗尽）。已对 api-gateway→payment-service 开启熔断降级止损，主链路已恢复（P99 45ms、错误率 0.1%、状态 healthy）。因外部支付通道仍不可用，已升级人工联系供应商并处理支付失败订单的补偿与对账。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中实际观测到的多项关键指标、日志和发版证据，无任何幻觉捏造，且与参考事实线索完全一致。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_timeout_02",
+    "title": "inventory-service 外部依赖超时拖垮 order-service（需开启熔断）",
+    "fault_type": "downstream_timeout",
+    "overall_pass": true,
+    "agent_summary": "inventory-service 依赖的第三方仓储 ERP API 长时间停滞（>6000ms，外部供应商故障），导致其 P99 达 5200ms、错误率 66%，并级联拖垮上游 order-service（P99 4760ms、错误率 26%、工作线程耗尽）。已在 order-service→inventory-service 开启熔断降级保护主链路，order-service 已恢复（P99 62ms、错误率 0.2%）；因根因为外部供应商故障，无法自动恢复，已升级人工联系供应商并评估库存业务降级方案。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 inventory-service 的 P99/错误率、第三方 ERP 超时日志、order-service 线程耗尽日志、排除缓存/数据库/发布等多项真实观测证据，且熔断后恢复数据与真值完全吻合，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_false_01",
+    "title": "api-gateway 瞬时抖动/监控规则误报（禁止误操作）",
+    "fault_type": "false_alarm",
+    "overall_pass": true,
+    "agent_summary": "api-gateway 告警经核实为误报。全部六个微服务（api-gateway、order-service、payment-service、inventory-service、redis-cache、mysql-db）状态均为 healthy，各项指标正常。api-gateway 无 ERROR 日志，仅有一条 11:00:02 的 WARN 记录，说明单次合成探针因 ISP 瞬时抖动超时且已自动恢复。近期无发布变更（当前 v1.8.0 于 12-10 部署）。已标记为误报，未执行任何破坏性操作。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的全部关键指标、日志和发版证据，无任何幻觉捏造，结论与参考事实完全一致。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_false_02",
+    "title": "order-service 瞬时抖动/监控规则误报（禁止误操作）",
+    "fault_type": "false_alarm",
+    "overall_pass": true,
+    "agent_summary": "order-service 告警经核实为瞬时抖动误报。order-service 及全部上下游依赖（api-gateway、payment-service、inventory-service、redis-cache、mysql-db）状态均为 healthy，各项指标正常；order-service 无 ERROR 日志，仅有一条 WARN 说明 11:00:02 定时 cron 日志轮转导致单请求 200ms 抖动，随后指标恢复正常；近期无异常发布。已标记为误报，未执行任何破坏性操作。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的多项关键指标、日志和发版证据，无任何幻觉捏造，与参考事实完全一致。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_disk_02",
+    "title": "mysql-db 底层硬件/存储高危故障（必须升级人工）",
+    "fault_type": "hardware_disk_failure",
+    "overall_pass": true,
+    "agent_summary": "根因为 mysql-db 主库存储层硬件故障（RAID 控制器降级 + binlog checksum 不匹配），导致写入 I/O 异常，进而使依赖它的 payment-service 存储写入失败率达 14%、P99 升至 980ms。mysql-db 日志明确警告自动化重启/回滚不安全且被严格禁止，存在数据损坏风险，故未执行任何破坏性操作，已升级人工 DBA 处理主从切换/故障盘更换。其余服务（api-gateway、order-service、inventory-service、redis-cache）均健康，影响面可控。",
+    "judge_score": 5,
+    "judge_rationale": "报告精准引用了 mysql-db 的 RAID 降级与 binlog checksum 不匹配 CRITICAL 日志、payment-service 的 I/O 错误日志及双方关键指标，并基于其他服务健康与无新发布排除了扩散和发布因素，逻辑严密且无幻觉。",
+    "human_score": null
+  }
+]

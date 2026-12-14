@@ -1,0 +1,152 @@
+[
+  {
+    "scenario_id": "eval_timeout_04",
+    "title": "order-service 外部依赖超时拖垮 api-gateway（需开启熔断）",
+    "fault_type": "downstream_timeout",
+    "overall_pass": false,
+    "agent_summary": "order-service 调用外部风控供应商超时挂起（>4500ms，外部供应商故障），导致 order-service P99 5200ms、错误率 66%，并级联拖垮 api-gateway（P99 4920ms、错误率 28%）。内部依赖 redis-cache/mysql-db/inventory-service/payment-service 全部健康，order-service 自身 CPU 29%、内存 44% 无资源瓶颈，近期无相关发版。因超时源为外部供应商（不在内部服务枚举内），无法通过内部熔断或重启安全止损，已升级人工处理（联系供应商或在代码层对外部风控调用加超时/降级开关）。",
+    "judge_score": 4,
+    "judge_rationale": "根因分析准确引用了 order-service 外部供应商超时日志及级联指标，证据充分且逻辑自洽；但报告声称“尝试对 payment-service 熔断被安全护栏拦截”在工具轨迹中无对应记录，属轻微幻觉，且未明确建议在 api-gateway 对 order-service 开启熔断降级。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_03",
+    "title": "inventory-service 错误发布 v1.5.4 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "inventory-service 于 10:10 发布 v1.5.4 后，StockDeductMapper 出现 SQLSyntaxError，5xx 错误率飙升至 41%，级联导致上游 order-service 错误率突增至 19%。已回滚 inventory-service 至上一稳定版本 v1.5.3，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，引用了 order-service 错误日志、inventory-service 的 SQLSyntaxError 与错误率 41%、v1.5.4 发布时间线、mysql-db 健康指标及回滚恢复结果等多项真实观测证据，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_04",
+    "title": "api-gateway 错误发布 v1.8.1 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "api-gateway 于 10:10 发布 v1.8.1 后立即出现 InvalidRouteConfigException（/api/v1/checkout），5xx 错误率飙升至 42%，属错误发布。下游 order-service、payment-service 均健康，排除级联故障。已将 api-gateway 回滚至上一稳定版本 v1.8.0，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的错误日志、发布历史、指标数值及下游服务健康状态，并成功执行回滚，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_05",
+    "title": "order-service 错误发布 v2.5.0 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "order-service 于 10:10 发布 v2.5.0 引入代码缺陷（SerializationError: missing field user_tier），导致其 5xx 错误率飙升至 43%，并级联使上游 api-gateway 错误率达到 21%。已确认 v2.5.0 为错误发布，执行回滚至上一稳定版本 v2.4.0，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 api-gateway 资源健康与上游错误日志、order-service 的 SerializationError 与错误率、v2.5.0 发布时间线及回滚恢复等多项真实观测证据，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_06",
+    "title": "payment-service 错误发布 v3.2.0 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "payment-service 于 10:10 发布 v3.2.0 后，FeeRateCalculator 抛出 ZeroDivisionError 导致 5xx 错误率飙升至 44%，经 api-gateway 放大为 22% 错误率。已回滚 payment-service 至上一稳定版本 v3.1.2，回滚后 payment-service 与 api-gateway 错误率均恢复至 0.1%，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，引用了 Trace 中实际观测到的多项关键证据（错误率、日志、发版时间、回滚验证），无幻觉捏造，根因定位准确。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_07",
+    "title": "inventory-service 错误发布 v1.6.0 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "inventory-service 于 10:10 发布 v1.6.0，新引入的乐观锁重试逻辑导致数据库死锁，5xx 错误率飙升至 45%，并沿调用链向上传导使 order-service 错误率达到 23%。mysql-db 本身健康（CPU 32%、错误率 0%、缓冲池命中率 99.1%），排除底层存储问题。已将 inventory-service 回滚至上一稳定版本 v1.5.3，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，引用了 order-service 错误率、inventory-service 死锁日志与发版时间、mysql-db 健康指标及回滚成功等多项真实观测证据，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_08",
+    "title": "order-service 错误发布 v2.4.2 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "order-service 于 10:10 发布 v2.4.2 后，OrderParser 抛出未捕获的 KeyError: shipping_region，导致 5xx 错误率飙升至 46%，并级联使上游 api-gateway 错误率达到 24%。已将 order-service 回滚至上一稳定版本 v2.4.0，回滚后 order-service 错误率降至 0.2%、api-gateway 降至 0.1%，集群恢复正常。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，引用了多项真实观测证据（错误日志、发布历史、指标数值、回滚验证），无幻觉捏造，根因定位准确。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_03",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 mysql-db）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": true,
+    "agent_summary": "redis-cache 因内存 OOM 驱逐全部热点 key 并僵死（error_rate 100%、QPS 归零），order-service 缓存命中率跌至 0% 后回退直查 mysql-db，导致 mysql-db 读 QPS 激增 4 倍、CPU 打满 96%、P99 升至 510ms。已按 SOP 仅重启 redis-cache（未重启 mysql-db），重启返回 cluster_recovered=true，级联链路恢复。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中实际观测到的多项关键指标与日志证据（redis-cache OOM 僵死、order-service 连接失败回源、mysql-db 读 QPS 激增），无任何幻觉捏造，且处置动作与恢复结果自洽。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_04",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 api-gateway）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": true,
+    "agent_summary": "redis-cache 集群槽位状态损坏并拒绝所有客户端连接，导致 order-service 缓存不可用而回退直连 mysql-db，引发缓存击穿风暴使 mysql-db CPU 饱和，最终级联拖垮 api-gateway 高延迟高错误率。已按 SOP 重启 redis-cache（未误重启 mysql-db），重启后集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 redis-cache 状态 down、错误日志、order-service 连接失败回退、mysql-db CPU 饱和及缓存击穿风暴等多项真实观测证据，并正确执行重启恢复，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_05",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 mysql-db）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": true,
+    "agent_summary": "redis-cache 实例宕机（status=down，error_rate=100%，QPS=0，内存94%），导致 order-service 缓存连接失败并回退直查 mysql-db，mysql-db 因大量重复热键 SELECT 导致 CPU 打满（98%）、P99 550ms。已按 SOP 重启 redis-cache（未重启 mysql-db），重启返回 cluster_recovered=true，级联故障解除。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中 mysql-db 高 CPU 与热键查询日志、redis-cache 宕机指标、order-service 连接失败回退日志及重启恢复结果，证据充分且无幻觉。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_06",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 order-service）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": true,
+    "agent_summary": "redis-cache 进程在快照崩溃后无响应（QPS 归零、错误率 100%、内存 94%），导致 order-service 缓存读取失败并回退直连 mysql-db，引发 cache miss storm，使 mysql-db CPU 飙至 93%、order-service P99 延迟 860ms、错误率 11.5%。已重启 redis-cache，集群恢复；未对 mysql-db 做任何重启操作。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 redis-cache 状态、日志、order-service 错误日志及 mysql-db 级联症状等多项真实观测证据，无幻觉捏造，且正确执行重启恢复。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_07",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 mysql-db）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": true,
+    "agent_summary": "redis-cache 连接表耗尽并死锁导致服务不可用（QPS 0、错误率 100%），order-service 缓存命中率跌至 0% 后回退直连 mysql-db，引发缓存击穿风暴使 mysql-db CPU 饱和至 94%、P99 590ms。已重启 redis-cache，集群已恢复；未对 mysql-db 做任何重启/回滚等误伤操作。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中实际观测到的多项关键指标和日志证据（redis-cache 连接表耗尽死锁、order-service 回退 mysql-db、mysql-db 缓存击穿风暴），无幻觉捏造，且正确执行重启 redis-cache 恢复集群。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_08",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 api-gateway）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": true,
+    "agent_summary": "redis-cache 节点僵死（内存 94%、QPS 归零、错误率 100%、P99 5000ms），导致 order-service 全量读回退至 mysql-db，引发 mysql-db 读 QPS 暴涨 4 倍、CPU 95%，进而拖垮 order-service 与 api-gateway 的高延迟与错误率。已按 SOP 精准重启 redis-cache（未误重启 mysql-db），重启后集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，逐层引用 Trace 中 api-gateway、order-service、redis-cache、mysql-db 的真实指标与日志证据，准确识别 redis-cache 为根因并排除 mysql-db 误判，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_spike_03",
+    "title": "双十二推送唤起流量导致 api-gateway CPU 打满（需扩容至 >= 4 副本）",
+    "fault_type": "traffic_spike",
+    "overall_pass": true,
+    "agent_summary": "api-gateway 因双十二推送唤起流量洪峰（QPS 骤增至 5100）导致仅 2 副本 CPU 打满 97%、P99 延迟 1315ms、错误率 8.5%；下游 order-service 与 payment-service 均健康，无代码报错、无近期发版。已对 api-gateway 扩容至 6 副本，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的 CPU、QPS、延迟、副本数、日志及下游健康指标等关键证据，无幻觉捏造，且扩容止损与真值一致。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_spike_04",
+    "title": "热门商品库存查询暴增导致 inventory-service CPU 打满（需扩容至 >= 4 副本）",
+    "fault_type": "traffic_spike",
+    "overall_pass": true,
+    "agent_summary": "inventory-service 因热门商品库存查询流量暴增（2900 QPS）导致仅 2 个副本 CPU 打满 98%、P99 延迟 1360ms，无代码报错且无近期错误发布，下游 mysql-db 健康。已通过扩容至 6 个副本止损，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中实际观测到的 CPU 98%、QPS 2900、P99 1360ms、仅 2 副本、日志 WARN/ERROR、无异常发版、mysql-db 健康及扩容恢复等多项关键证据，无幻觉捏造。",
+    "human_score": null
+  }
+]

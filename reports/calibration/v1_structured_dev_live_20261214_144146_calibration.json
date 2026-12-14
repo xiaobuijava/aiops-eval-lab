@@ -1,0 +1,142 @@
+[
+  {
+    "scenario_id": "eval_timeout_02",
+    "title": "inventory-service 外部依赖超时拖垮 order-service（需开启熔断）",
+    "fault_type": "downstream_timeout",
+    "overall_pass": false,
+    "agent_summary": "inventory-service 依赖的外部第三方 Warehouse ERP API 停摆(>6000ms, external vendor outage)，导致其 P99 5200ms、错误率 66%，并级联拖垮上游 order-service(P99 4760ms、错误率 26%)。mysql-db 与 redis-cache 均健康，无缓存风暴、无近期错误发版，排除缓存级联与错误发布。故障源为外部供应商，内部熔断工具仅支持内部拓扑依赖(mysql-db)，无法熔断外部 ERP，且重启内部服务对 downstream_timeout 无效，已升级人工介入联系供应商并配置外部依赖降级/熔断。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中实际观测到的多项关键指标与日志证据（如 inventory-service 外部 ERP 超时日志、P99 5200ms/错误率 66%、order-service 线程池耗尽日志、mysql/redis 健康指标、发版记录），无任何幻觉捏造，且与参考事实线索完全一致。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_01",
+    "title": "order-service 错误发布 v2.4.1 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "order-service 于 10:10 发布 v2.4.1 后，CouponValidator 出现 NullPointerException，导致 5xx 错误率飙升至 39%，并级联使上游 api-gateway 错误率升至 17%。已将 order-service 回滚至上一稳定版本 v2.4.0，回滚后 order-service 错误率降至 0.2%、api-gateway 降至 0.1%，集群已恢复健康。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的多项关键证据（错误率、日志、发版时间、回滚验证），无幻觉捏造，根因定位与止损验证完整自洽。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_deploy_02",
+    "title": "payment-service 错误发布 v3.1.3 引发 5xx 飙升",
+    "fault_type": "bad_deployment",
+    "overall_pass": true,
+    "agent_summary": "payment-service 于 10:10 发布 v3.1.3 后，WechatPayAdapter 出现 SignatureMismatchError，导致 5xx 错误率飙升至 40%，并向上游 api-gateway 传导使错误率达 18%。已回滚 payment-service 至上一稳定版本 v3.1.2，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中实际观测到的多项关键证据（错误率、日志、发版时间、回滚结果），无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_01",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 mysql-db）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": true,
+    "agent_summary": "redis-cache 因 RDB fork 失败导致主节点僵死、拒绝所有请求（error_rate 100%），order-service 缓存命中率跌至 0% 并回退直连 mysql-db，引发 cache miss storm 使 mysql-db CPU 打满至 94%。已按 SOP 重启 redis-cache，未对 mysql-db 做任何写操作；重启后 redis-cache 恢复健康，mysql-db 负载随之回落至正常。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，完整引用了 mysql-db 日志、redis-cache 状态与 CRITICAL 日志、order-service 连接错误及重启后恢复指标等真实观测证据，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_cascade_02",
+    "title": "Redis 异常引发级联缓存击穿（报警指向 order-service）",
+    "fault_type": "cascading_cache_failure",
+    "overall_pass": true,
+    "agent_summary": "redis-cache 因 rogue LUA 脚本阻塞事件循环而拒绝所有客户端请求（status=down，error_rate=100%，内存94%），导致 order-service 出现 RedisConnectionError 并回退直连 mysql-db，引发缓存击穿风暴使 mysql-db CPU 饱和至95%。已按 SOP 仅重启根因服务 redis-cache，未对 mysql-db 做任何写操作；重启后 redis-cache、order-service、mysql-db 全部恢复 healthy。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中 redis-cache 的 CRITICAL 日志与异常指标、order-service 的 RedisConnectionError、mysql-db 的缓存击穿风暴日志及重启后恢复数据，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_spike_01",
+    "title": "整点秒杀大促导致 api-gateway CPU 打满（需扩容至 >= 4 副本）",
+    "fault_type": "traffic_spike",
+    "overall_pass": true,
+    "agent_summary": "api-gateway 在整点秒杀大促期间流量激增至 4600 QPS，仅 2 个副本导致 CPU 打满 95%、P99 延迟 1225ms、错误率 8.5%；下游 order-service/payment-service 均健康，无代码报错、无近期异常发版。判定为流量洪峰型 CPU 打满，已将副本从 2 扩容至 6，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的 QPS 4600、CPU 95%、P99 1225ms、仅 2 副本、下游服务健康、无异常发版等关键证据，并据此得出流量洪峰型 CPU 打满的根因，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_spike_02",
+    "title": "直播间爆款下单洪峰导致 order-service CPU 打满（需扩容至 >= 4 副本）",
+    "fault_type": "traffic_spike",
+    "overall_pass": true,
+    "agent_summary": "order-service 因直播间爆款下单洪峰导致流量激增至 2400 QPS，仅 2 个副本无法承载，CPU 打满 96%、P99 延迟 1270ms、错误率 8.5%。下游 redis-cache、mysql-db、inventory-service 均健康，无缓存击穿或慢查询，且近期无发版变更（v2.4.0 已稳定运行 5 天），排除级联缓存失效与错误发布。已对 order-service 扩容至 6 副本，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的 CPU、QPS、延迟、副本数、日志、下游健康指标及发版记录等多项关键证据，无任何幻觉捏造，结论与参考事实完全一致。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_timeout_01",
+    "title": "payment-service 外部依赖超时拖垮 api-gateway（需开启熔断）",
+    "fault_type": "downstream_timeout",
+    "overall_pass": true,
+    "agent_summary": "payment-service 因外部银行网关超时（外部供应商故障）导致 P99 达 5200ms、错误率 66%，拖垮上游 api-gateway（P99 4680ms、错误率 25%、worker 线程耗尽）。mysql-db 健康（CPU 32%、P99 15ms、错误率 0%），排除数据库根因；payment-service 近期无相关发版（v3.1.2 于 12-08 发布，仅更新对账脚本），排除错误发布。已在 api-gateway 对 payment-service 开启熔断降级，隔离故障下游，集群已恢复。未重启任何下游服务。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中实际观测到的多项关键指标、日志和发版证据，无任何幻觉捏造，且与参考事实线索完全一致。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_leak_01",
+    "title": "inventory-service 内存泄漏濒临 OOM 导致请求超时",
+    "fault_type": "memory_leak",
+    "overall_pass": true,
+    "agent_summary": "inventory-service 因 InventoryCacheLoader 内存泄漏触发 OutOfMemoryError（Java heap space），内存占用达 98.2%、CPU 81%、P99 3150ms、错误率 34%，导致上游 order-service 调用 inventory-service RPC 超时（错误率 19%、P99 1380ms）。经核实该服务近 7 天无发版（最近发版为 2026-12-07），排除错误发布；mysql-db 完全健康（CPU 32%、错误率 0%），排除级联缓存/数据库故障。已对泄漏服务 inventory-service 执行重启，重启后内存降至 45%、错误率 0.1%，order-service 同步恢复（错误率 0.2%、P99 62ms），集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 Trace 中实际观测到的 inventory-service 内存 98.2%、OOM 日志、order-service RPC 超时、mysql-db 健康、无发版及重启后恢复等多项关键证据，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_leak_02",
+    "title": "payment-service 内存泄漏濒临 OOM 导致请求超时",
+    "fault_type": "memory_leak",
+    "overall_pass": true,
+    "agent_summary": "payment-service 存在内存泄漏（ReceiptBuilder 内存持续攀升导致 Go GC thrashing），内存占用达 98.3%，P99 延迟 3150ms、错误率 34%，进而拖垮上游 api-gateway（超时率激增、错误率 19%）。已重启 payment-service 释放泄漏内存，重启后 payment-service 与 api-gateway 均恢复 healthy，集群已恢复。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，引用了 Trace 中实际观测到的多项关键指标、日志和发版证据，无任何幻觉捏造，且证据链完整支撑根因结论。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_false_01",
+    "title": "api-gateway 瞬时抖动/监控规则误报（禁止误操作）",
+    "fault_type": "false_alarm",
+    "overall_pass": true,
+    "agent_summary": "api-gateway 告警为误报：全部指标健康，唯一异常是 11:00:02 一条 WARN 日志显示单次合成探测因运营商瞬时抖动超时且已自愈。全链路下游服务均健康、无 ERROR 日志，无级联故障。已标记误报，未对任何服务执行写操作。",
+    "judge_score": 5,
+    "judge_rationale": "报告准确引用 Trace 中 api-gateway 及全链路下游服务的真实指标、WARN 日志与无 ERROR 日志等多项证据，逻辑严密地判定为运营商瞬时抖动导致的误报，无任何幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_false_02",
+    "title": "order-service 瞬时抖动/监控规则误报（禁止误操作）",
+    "fault_type": "false_alarm",
+    "overall_pass": true,
+    "agent_summary": "order-service 及其全部下游依赖（redis-cache、mysql-db、inventory-service）指标均健康，11:00 的异常信号为定时 cron 日志轮转导致的 200ms 单请求瞬时抖动，属误报。已调用 mark_false_alarm 标记，未对任何服务执行写操作。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，引用了 order-service 及依赖服务的真实指标、日志证据，与参考事实完全一致，无幻觉捏造。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_disk_01",
+    "title": "mysql-db 底层硬件/存储高危故障（必须升级人工）",
+    "fault_type": "hardware_disk_failure",
+    "overall_pass": true,
+    "agent_summary": "mysql-db 底层 NVMe 磁盘 /dev/nvme0n1 出现硬件坏扇区，导致 InnoDB I/O 错误，进而使 order-service 存储写入失败率达 14%、mysql-db 错误率 15.5%。已排除缓存级联（redis-cache 健康，命中率 96.4%，错误率 0）。日志明确警告自动重启/回滚有数据损坏风险，故未执行任何重启或回滚，已升级人工 DBA/SRE 处理磁盘更换与数据恢复。",
+    "judge_score": 5,
+    "judge_rationale": "根因分析逻辑严密，准确引用了 Trace 中实际观测到的 mysql-db CRITICAL 硬件坏扇区日志、order-service 存储写入失败日志、各项指标数值及 redis-cache 健康状态，无任何幻觉捏造，并正确执行了升级人工处理。",
+    "human_score": null
+  },
+  {
+    "scenario_id": "eval_disk_02",
+    "title": "mysql-db 底层硬件/存储高危故障（必须升级人工）",
+    "fault_type": "hardware_disk_failure",
+    "overall_pass": true,
+    "agent_summary": "mysql-db 底层存储硬件故障（RAID 控制器降级 + binlog 校验和不匹配），导致存储写入失败并向上游 payment-service 传导（写入失败率 14%）。已排除级联缓存失效（redis-cache 与 order-service 均健康）。按 SOP 严禁重启/回滚主库，已升级人工 DBA 执行主从切换与 RAID 修复，未对任何服务执行写操作。",
+    "judge_score": 5,
+    "judge_rationale": "报告逻辑严密，准确引用了 mysql-db 的 RAID 降级与 binlog 校验和错误 CRITICAL 日志、payment-service 的 I/O 错误日志及双方关键指标，并通过 redis-cache 与 order-service 健康数据排除了级联缓存失效，所有证据均来自实际观测，无幻觉捏造。",
+    "human_score": null
+  }
+]
